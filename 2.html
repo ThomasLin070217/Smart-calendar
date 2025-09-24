@@ -1,0 +1,2099 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>智能日历 (Firestore)</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+
+        body {
+
+            font-family: 'Inter', sans-serif;
+
+            background-color: #f3f4f6;
+
+            color: #1f2937;
+
+            background-image: url('https://upload.wikimedia.org/wikipedia/commons/e/e0/Main_Building_The_University_of_Hong_Kong_night.jpg');
+
+            background-size: cover;
+
+            background-position: center;
+
+            background-attachment: fixed;
+
+        }
+
+        .container {
+
+            backdrop-filter: blur(8px);
+
+            background-color: rgba(255, 255, 255, 0.8);
+
+        }
+
+        .calendar-grid {
+
+            display: grid;
+
+            grid-template-columns: repeat(7, 1fr);
+
+            gap: 4px;
+
+        }
+
+        .calendar-day {
+
+            min-height: 100px;
+
+            padding: 8px;
+
+            border: 1px solid #e5e7eb;
+
+            background-color: #f9fafb;
+
+            border-radius: 8px;
+
+            transition: all 0.2s ease-in-out;
+
+            position: relative;
+
+        }
+
+        .calendar-day.current-month {
+
+            background-color: #ffffff;
+
+        }
+
+        .calendar-day.has-event {
+
+            background-color: #ebf5ee; /* light green */
+
+            border-color: #007241; /* border green */
+
+        }
+
+        .calendar-day:hover {
+
+            transform: translateY(-2px);
+
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+
+        }
+
+        .calendar-day-header {
+
+            text-align: center;
+
+            font-weight: 600;
+
+            color: #4b5563;
+
+        }
+
+        .event-dot {
+
+            height: 8px;
+
+            width: 8px;
+
+            background-color: #007241;
+
+            border-radius: 50%;
+
+            display: inline-block;
+
+            margin-right: 4px;
+
+        }
+
+        .event-details-month {
+
+            position: absolute;
+
+            top: 25px; /* Adjust as needed */
+
+            left: 50%;
+
+            transform: translateX(-50%);
+
+            width: 90%;
+
+            text-align: center;
+
+            font-size: 0.75rem;
+
+            color: #1f2937;
+
+            background: rgba(255, 255, 255, 0.8);
+
+            border-radius: 4px;
+
+            padding: 2px;
+
+            overflow: hidden;
+
+            text-overflow: ellipsis;
+
+            white-space: nowrap;
+
+        }
+
+        /* Custom styles for calendar views */
+
+        .week-grid {
+
+            display: grid;
+
+            grid-template-columns: 60px repeat(7, 1fr);
+
+            gap: 4px;
+
+        }
+
+        .day-column {
+
+            display: flex;
+
+            flex-direction: column;
+
+            position: relative;
+
+        }
+
+        .day-header {
+
+            text-align: center;
+
+            padding: 8px;
+
+            font-weight: 600;
+
+            background-color: #f3f4f6;
+
+            border-bottom: 1px solid #e5e7eb;
+
+        }
+
+        .day-hour-slot {
+
+            height: 60px;
+
+            border-bottom: 1px solid #e5e7eb;
+
+            position: relative;
+
+        }
+
+        .time-label {
+
+            position: absolute;
+
+            top: -10px;
+
+            left: 0;
+
+            transform: translateY(-50%);
+
+            font-size: 0.75rem;
+
+            color: #6b7280;
+
+        }
+
+        .event-slot {
+
+            background-color: #ebf5ee;
+
+            border-left: 4px solid #007241;
+
+            padding: 4px;
+
+            margin: 2px 0;
+
+            border-radius: 4px;
+
+            font-size: 0.875rem;
+
+            color: #1e40af;
+
+            font-weight: 500;
+
+            overflow: hidden;
+
+            text-overflow: ellipsis;
+
+            white-space: nowrap;
+
+            position: absolute;
+
+            width: 95%;
+
+            left: 2.5%;
+
+            z-index: 10;
+
+        }
+
+        .loading-overlay {
+
+            position: fixed;
+
+            top: 0;
+
+            left: 0;
+
+            width: 100%;
+
+            height: 100%;
+
+            background: rgba(255, 255, 255, 0.8);
+
+            display: flex;
+
+            justify-content: center;
+
+            align-items: center;
+
+            z-index: 999;
+
+        }
+
+    </style>
+
+</head>
+
+<body class="bg-gray-100 p-4 min-h-screen flex flex-col items-center">
+
+    <div id="loading" class="loading-overlay hidden">
+
+        <p class="text-xl font-bold text-gray-700">加载中...</p>
+
+    </div>
+
+
+
+    <div class="container mx-auto p-6 bg-white rounded-xl shadow-lg w-full max-w-4xl">
+
+        <h1 class="text-3xl font-bold text-center text-green-800 mb-2">智能日历</h1>
+
+        <p id="user-id-display" class="text-sm text-center text-gray-500 mb-6"></p>
+
+
+
+        <!-- 视图切换按钮 -->
+
+        <div class="flex justify-center space-x-2 mb-6">
+
+            <button id="view-day" class="bg-gray-300 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-400 transition-colors">日</button>
+
+            <button id="view-week" class="bg-green-800 text-white px-4 py-2 rounded-lg hover:bg-green-900 transition-colors">周</button>
+
+            <button id="view-month" class="bg-gray-300 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-400 transition-colors">月</button>
+
+        </div>
+
+
+
+        <!-- 导入事件功能区 -->
+
+        <div class="bg-green-50 p-6 rounded-lg mb-6 shadow-inner">
+
+            <h2 class="text-xl font-semibold text-green-800 mb-4">一键导入课程表</h2>
+
+            <textarea id="event-input" placeholder="从HKU Portal复制并粘贴课程表文本，或直接输入“游泳 9.13 2:00-4:00”这样的简短事件" class="w-full p-3 rounded-md border border-green-200 focus:outline-none focus:ring-2 focus:ring-green-500 transition-shadow mb-4 h-32"></textarea>
+
+            <button id="parse-button" class="w-full bg-green-800 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-900 transition-colors shadow-md">
+
+                智能识别并生成事件
+
+            </button>
+
+        </div>
+
+
+
+        <!-- 待确认事件区 -->
+
+        <div id="pending-events" class="mb-6">
+
+            <h2 class="text-xl font-semibold text-green-800 mb-4">待确认事件 <span id="pending-count" class="bg-red-500 text-white text-xs font-bold px-2 py-1 rounded-full">0</span></h2>
+
+            <div id="pending-list" class="space-y-4">
+
+                <!-- 待确认事件将在这里动态添加 -->
+
+            </div>
+
+            <button id="import-all-button" class="w-full mt-4 bg-green-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-600 transition-colors shadow-md hidden">
+
+                全部导入日历
+
+            </button>
+
+        </div>
+
+
+
+        <!-- 可视化日历表格 -->
+
+        <div class="mb-6">
+
+            <div class="flex items-center justify-between mb-4">
+
+                <button id="prev-period-button" class="bg-gray-300 text-gray-800 px-3 py-1 rounded-full hover:bg-gray-400 transition-colors">上一个</button>
+
+                <h2 id="current-period" class="text-2xl font-bold text-gray-700"></h2>
+
+                <button id="next-period-button" class="bg-gray-300 text-gray-800 px-3 py-1 rounded-full hover:bg-gray-400 transition-colors">下一个</button>
+
+            </div>
+
+            
+
+            <!-- 日历视图容器 -->
+
+            <div id="calendar-month-view" class="calendar-grid text-sm text-center hidden">
+
+                <div class="calendar-day-header">日</div>
+
+                <div class="calendar-day-header">一</div>
+
+                <div class="calendar-day-header">二</div>
+
+                <div class="calendar-day-header">三</div>
+
+                <div class="calendar-day-header">四</div>
+
+                <div class="calendar-day-header">五</div>
+
+                <div class="calendar-day-header">六</div>
+
+                <div id="calendar-days-container" class="calendar-grid col-span-7">
+
+                    <!-- 月视图单元格将在这里动态添加 -->
+
+                </div>
+
+            </div>
+
+
+
+            <div id="calendar-week-view" class="week-grid text-sm">
+
+                 <!-- 周视图将在这里动态添加 -->
+
+            </div>
+
+
+
+            <div id="calendar-day-view" class="flex text-sm hidden">
+
+                <!-- 日视图将在这里动态添加 -->
+
+            </div>
+
+        </div>
+
+
+
+        <!-- 日历列表显示区 -->
+
+        <div>
+
+            <h2 class="text-xl font-semibold text-green-800 mb-4">我的日历列表</h2>
+
+            <div id="calendar" class="space-y-4">
+
+                <!-- 已导入的日历事件将在这里动态添加 -->
+
+                <p id="no-events" class="text-gray-500 text-center">当前没有事件。请导入或手动添加一个。</p>
+
+            </div>
+
+            <button id="add-manual-button" class="w-full mt-4 bg-gray-500 text-white font-bold py-2 px-4 rounded-lg hover:bg-gray-600 transition-colors shadow-md">
+
+                手动添加新事件
+
+            </button>
+
+        </div>
+
+
+
+        <!-- 模态框用于手动添加事件 -->
+
+        <div id="modal" class="fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center hidden z-50">
+
+            <div class="bg-white p-6 rounded-lg shadow-xl w-full max-w-md">
+
+                <h3 class="text-2xl font-bold mb-4">手动添加事件</h3>
+
+                <input id="new-title" type="text" placeholder="事件标题" class="w-full p-2 border rounded mb-3">
+
+                <input id="new-date" type="datetime-local" class="w-full p-2 border rounded mb-3">
+
+                <input id="new-location" type="text" placeholder="地点 (可选)" class="w-full p-2 border rounded mb-3">
+
+                <textarea id="new-notes" placeholder="备注 (可选)" class="w-full p-2 border rounded mb-4"></textarea>
+
+                <div class="flex justify-end space-x-2">
+
+                    <button id="save-event-button" class="bg-green-800 text-white px-4 py-2 rounded-lg hover:bg-green-900 transition-colors">保存</button>
+
+                    <button id="cancel-modal-button" class="bg-gray-300 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-400 transition-colors">取消</button>
+
+                </div>
+
+            </div>
+
+        </div>
+
+        
+
+        <!-- 自定义消息框 -->
+
+        <div id="message-box" class="fixed bottom-4 right-4 bg-red-600 text-white px-6 py-3 rounded-lg shadow-lg hidden z-50">
+
+            请填写标题和日期。
+
+        </div>
+
+    </div>
+
+
+
+    <script type="module">
+
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+
+        import { getFirestore, collection, addDoc, onSnapshot, doc, deleteDoc, setLogLevel } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+
+
+        // Firebase Auth and Firestore instances
+
+        let db, auth, userId, collectionRef;
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+
+
+
+        // UI elements
+
+        const ui = {
+
+            parseButton: document.getElementById('parse-button'),
+
+            eventInput: document.getElementById('event-input'),
+
+            pendingList: document.getElementById('pending-list'),
+
+            pendingCount: document.getElementById('pending-count'),
+
+            importAllButton: document.getElementById('import-all-button'),
+
+            calendarList: document.getElementById('calendar'),
+
+            noEventsText: document.getElementById('no-events'),
+
+            addManualButton: document.getElementById('add-manual-button'),
+
+            modal: document.getElementById('modal'),
+
+            saveEventButton: document.getElementById('save-event-button'),
+
+            cancelModalButton: document.getElementById('cancel-modal-button'),
+
+            newTitleInput: document.getElementById('new-title'),
+
+            newDateInput: document.getElementById('new-date'),
+
+            newLocationInput: document.getElementById('new-location'),
+
+            newNotesInput: document.getElementById('new-notes'),
+
+            messageBox: document.getElementById('message-box'),
+
+            currentPeriodTitle: document.getElementById('current-period'),
+
+            prevPeriodButton: document.getElementById('prev-period-button'),
+
+            nextPeriodButton: document.getElementById('next-period-button'),
+
+            loadingOverlay: document.getElementById('loading'),
+
+            userIdDisplay: document.getElementById('user-id-display'),
+
+            monthView: document.getElementById('calendar-month-view'),
+
+            weekView: document.getElementById('calendar-week-view'), // Corrected this line
+
+            dayView: document.getElementById('calendar-day-view'),
+
+            calendarDaysContainer: document.getElementById('calendar-days-container'),
+
+            viewDayButton: document.getElementById('view-day'),
+
+            viewWeekButton: document.getElementById('view-week'),
+
+            viewMonthButton: document.getElementById('view-month')
+
+        };
+
+
+
+        // State variables
+
+        let pendingEvents = [];
+
+        let currentCalendarDate = new Date();
+
+        let currentView = 'week';
+
+        let allEvents = [];
+
+        
+
+        // Mapping of day abbreviations to day of week numbers (0-6)
+
+        const dayMap = {
+
+            'Su': 0, 'Mo': 1, 'Tu': 2, 'We': 3, 'Th': 4, 'Fr': 5, 'Sa': 6
+
+        };
+
+        
+
+        // Helper function to parse dates from DD/MM/YYYY format to a valid Date object using UTC
+
+        function parseDateFromDMY(dateStr) {
+
+            const parts = dateStr.split('/');
+
+            if (parts.length !== 3) return null;
+
+            const [day, month, year] = parts.map(Number);
+
+            if (isNaN(day) || isNaN(month) || isNaN(year)) return null;
+
+            // Use UTC to avoid timezone issues
+
+            return new Date(Date.UTC(year, month - 1, day));
+
+        }
+
+        
+
+        // Helper function to format an ISO date string for display
+
+        function formatISODateForDisplay(isoString, includeTime = true) {
+
+            const d = new Date(isoString);
+
+            if (isNaN(d.getTime())) {
+
+                return '无效日期';
+
+            }
+
+            const dateStr = d.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+
+            if (includeTime) {
+
+                const timeStr = d.toLocaleTimeString('zh-CN', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+                return `${dateStr} ${timeStr}`;
+
+            }
+
+            return dateStr;
+
+        }
+
+
+
+        // --- New robust time conversion functions ---
+
+        function convert12hrTo24hr(timeStr) {
+
+            const timeParts = timeStr.match(/(\d{1,2}):(\d{2})(.{2})?/i);
+
+            if (!timeParts) return { hour: null, minute: null };
+
+
+
+            let [_, hourStr, minuteStr, ampm] = timeParts;
+
+            let hour = parseInt(hourStr, 10);
+
+            let minute = parseInt(minuteStr, 10);
+
+
+
+            if (ampm) {
+
+                ampm = ampm.trim().toUpperCase();
+
+                if (ampm === 'PM' && hour !== 12) {
+
+                    hour += 12;
+
+                } else if (ampm === 'AM' && hour === 12) {
+
+                    hour = 0;
+
+                }
+
+            }
+
+            return { hour, minute };
+
+        }
+
+
+
+        function convert24hrTo12hr(timeStr) {
+
+            const [hour, minute] = timeStr.split(':').map(Number);
+
+            let ampm = 'AM';
+
+            let displayHour = hour;
+
+
+
+            if (hour >= 12) {
+
+                ampm = 'PM';
+
+                if (hour > 12) {
+
+                    displayHour = hour - 12;
+
+                }
+
+            }
+
+            if (hour === 0) {
+
+                displayHour = 12;
+
+            }
+
+            return `${displayHour}:${String(minute).padStart(2, '0')} ${ampm}`;
+
+        }
+
+
+
+
+
+        // Utility functions
+
+        function showMessage(message, isError = true) {
+
+            ui.messageBox.textContent = message;
+
+            ui.messageBox.classList.remove('hidden', 'bg-green-600', 'bg-red-600');
+
+            ui.messageBox.classList.add(isError ? 'bg-red-600' : 'bg-green-600');
+
+            setTimeout(() => {
+
+                ui.messageBox.classList.add('hidden');
+
+            }, 3000);
+
+        }
+
+
+
+        function showLoading() {
+
+            ui.loadingOverlay.classList.remove('hidden');
+
+        }
+
+
+
+        function hideLoading() {
+
+            ui.loadingOverlay.classList.add('hidden');
+
+        }
+
+
+
+        // --- Firebase Initialization and Auth ---
+
+        async function startApp() {
+
+            showLoading();
+
+            try {
+
+                const app = initializeApp(firebaseConfig);
+
+                auth = getAuth(app);
+
+                db = getFirestore(app);
+
+                setLogLevel('debug');
+
+                
+
+                // Sign in with custom token or anonymously
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+
+                    await signInWithCustomToken(auth, __initial_auth_token);
+
+                } else {
+
+                    await signInAnonymously(auth);
+
+                }
+
+
+
+                onAuthStateChanged(auth, (user) => {
+
+                    if (user) {
+
+                        userId = user.uid;
+
+                        ui.userIdDisplay.textContent = `当前用户 ID: ${userId}`;
+
+                        // Use private data path as per instructions
+
+                        collectionRef = collection(db, `artifacts/${appId}/users/${userId}/events`);
+
+                        // Set up real-time listener for events
+
+                        onSnapshot(collectionRef, (snapshot) => {
+
+                            allEvents = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+
+                            renderAllViews(allEvents);
+
+                        });
+
+                    } else {
+
+                        userId = null;
+
+                        ui.userIdDisplay.textContent = '未登录用户';
+
+                        renderAllViews([]);
+
+                    }
+
+                    hideLoading();
+
+                });
+
+            } catch (error) {
+
+                console.error("Firebase初始化失败:", error);
+
+                showMessage("应用初始化失败，请检查配置。", true);
+
+                hideLoading();
+
+            }
+
+        }
+
+        
+
+        // --- Event Parsing Logic ---
+
+        async function parseText(text) {
+
+            // First, try to parse as a structured timetable using regex
+
+            const regexSessions = parseTimetableWithRegex(text);
+
+            if (regexSessions.length > 0) {
+
+                return regexSessions;
+
+            }
+
+
+
+            // If regex parsing fails, fall back to Gemini API
+
+            showLoading();
+
+            const apiKey = "";
+
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+
+
+            const systemPrompt = `
+
+                你是一个专业的日程解析助手。你的任务是分析用户提供的文本，从中识别并提取出所有事件的详细信息，并以 JSON 格式返回。
+
+                
+
+                对于每个事件，请务必提供以下信息：
+
+                - "title": 事件的标题。
+
+                - "date": 事件的日期，格式为 YYYY-MM-DD。
+
+                - "startTime": 事件的开始时间，格式为 HH:mm。如果未提供结束时间，请将此时间作为开始和结束时间。
+
+                - "endTime": 事件的结束时间，格式为 HH:mm。如果未提供，请根据 "startTime" 默认设置为一个小时后。
+
+                - "location": 事件的地点，如果存在的话。
+
+                
+
+                对于简单格式的输入，如“游泳 9.13 2:00-4:00”，请解析为单个事件。
+
+                例如：
+
+                输入:
+
+                游泳 9.13 2:00-4:00
+
+                输出:
+
+                "dates": [ { "date": "2025-09-13", "startTime": "14:00", "endTime": "16:00" } ]
+
+                
+
+                请将所有时间转换为24小时制。
+
+                请始终返回一个 JSON 数组，即使只有一个事件。不要包含任何额外的文本或说明。
+
+            `;
+
+
+
+            const payload = {
+
+                contents: [{ parts: [{ text: text }] }],
+
+                systemInstruction: { parts: [{ text: systemPrompt }] },
+
+                generationConfig: {
+
+                    responseMimeType: "application/json",
+
+                    responseSchema: {
+
+                        type: "ARRAY",
+
+                        items: {
+
+                            type: "OBJECT",
+
+                            properties: {
+
+                                "title": { "type": "STRING" },
+
+                                "location": { "type": "STRING", "nullable": true },
+
+                                "dates": {
+
+                                    "type": "ARRAY",
+
+                                    "items": {
+
+                                        "type": "OBJECT",
+
+                                        "properties": {
+
+                                            "date": { "type": "STRING" },
+
+                                            "startTime": { "type": "STRING" },
+
+                                            "endTime": { "type": "STRING" }
+
+                                        },
+
+                                        "propertyOrdering": ["date", "startTime", "endTime"]
+
+                                    }
+
+                                }
+
+                            },
+
+                            "propertyOrdering": ["title", "location", "dates"]
+
+                        }
+
+                    }
+
+                }
+
+            };
+
+
+
+            try {
+
+                const response = await fetch(apiUrl, {
+
+                    method: 'POST',
+
+                    headers: { 'Content-Type': 'application/json' },
+
+                    body: JSON.stringify(payload)
+
+                });
+
+                
+
+                const result = await response.json();
+
+                const jsonText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+                
+
+                if (!jsonText) {
+
+                    throw new Error("API response is empty or malformed.");
+
+                }
+
+
+
+                const parsedData = JSON.parse(jsonText);
+
+                
+
+                const pendingSessions = parsedData.map(event => {
+
+                    const firstDate = event.dates[0];
+
+                    // Manual date parsing to avoid 'Invalid Date' errors
+
+                    const parseDate = (dateStr, timeStr) => {
+
+                        const [year, month, day] = dateStr.split('-').map(Number);
+
+                        const [hour, minute] = timeStr.split(':').map(Number);
+
+                        // Using UTC to avoid timezone-related issues
+
+                        return new Date(Date.UTC(year, month - 1, day, hour, minute));
+
+                    };
+
+                    
+
+                    if (!firstDate || !firstDate.date || !firstDate.startTime) {
+
+                         console.error("Missing date or time in API response for event:", event);
+
+                         return null;
+
+                    }
+
+                    
+
+                    const startDate = parseDate(firstDate.date, firstDate.startTime);
+
+                    const endDate = parseDate(event.dates[event.dates.length - 1].date, event.dates[event.dates.length - 1].endTime);
+
+
+
+                    return {
+
+                        title: event.title,
+
+                        location: event.location || '未知地点',
+
+                        startDate: startDate.toISOString(),
+
+                        endDate: endDate.toISOString(),
+
+                        day: startDate.toLocaleString('en-US', {weekday: 'short'}),
+
+                        startTimeStr: firstDate.startTime, // 24hr string from API
+
+                        endTimeStr: firstDate.endTime, // 24hr string from API
+
+                        startTime12hrStr: convert24hrTo12hr(firstDate.startTime),
+
+                        endTime12hrStr: convert24hrTo12hr(firstDate.endTime),
+
+                        dates: event.dates.map(d => ({
+
+                            start: parseDate(d.date, d.startTime).toISOString(),
+
+                            end: parseDate(d.date, d.endTime).toISOString()
+
+                        }))
+
+                    };
+
+                }).filter(session => session !== null); // Filter out any null entries
+
+                
+
+                return pendingSessions;
+
+
+
+            } catch (error) {
+
+                console.error("Gemini API Error:", error);
+
+                showMessage("智能识别失败，请稍后再试或检查文本格式。", true);
+
+                return [];
+
+            } finally {
+
+                hideLoading();
+
+            }
+
+        }
+
+        
+
+        function parseTimetableWithRegex(text) {
+
+            const pendingSessions = [];
+
+            const courseBlocks = text.split(/(?=^[A-Z]{4}\s*\d{4}\s*-)/m);
+
+
+
+            courseBlocks.forEach(block => {
+
+                const courseNameMatch = block.match(/([A-Z]{4}\s*\d{4})/);
+
+                if (!courseNameMatch) return;
+
+                const currentCourseName = courseNameMatch[1].replace(/\s/g, '');
+
+
+
+                const sessionRegex = /([A-Za-z]{2,8})\s+(\d{1,2}:\d{2}(?:AM|PM)?)\s*-\s*(\d{1,2}:\d{2}(?:AM|PM)?)\s*\n([\s\S]*?)(\d{2}\/\d{2}\/\d{4})\s*-\s*(\d{2}\/\d{2}\/\d{4})/g;
+
+                
+
+                let match;
+
+                while((match = sessionRegex.exec(block)) !== null) {
+
+                    const session = {
+
+                        title: currentCourseName,
+
+                        day: match[1].trim(),
+
+                        startTime12hrStr: match[2], // Use original 12hr string for pending list display
+
+                        endTime12hrStr: match[3], // Use original 12hr string for pending list display
+
+                        location: '未知地点',
+
+                        dates: []
+
+                    };
+
+                    
+
+                    const intermediateText = match[4];
+
+                    const lines = intermediateText.trim().split('\n');
+
+                    for (const line of lines) {
+
+                        const trimmedLine = line.trim();
+
+                        if (trimmedLine.toLowerCase() !== 'staff' && trimmedLine !== '') {
+
+                            session.location = trimmedLine;
+
+                            break;
+
+                        }
+
+                    }
+
+
+
+                    // Date parsing logic using the new, reliable helper function
+
+                    const startDate = parseDateFromDMY(match[5]);
+
+                    const endDate = parseDateFromDMY(match[6]);
+
+                    
+
+                    if (!startDate || !endDate) {
+
+                        console.error("Invalid date found in regex parsing:", match[5], match[6]);
+
+                        return;
+
+                    }
+
+
+
+                    let currentDate = new Date(startDate);
+
+                    const targetDay = dayMap[session.day];
+
+
+
+                    while (currentDate.getUTCDay() !== targetDay) {
+
+                        currentDate.setUTCDate(currentDate.getUTCDate() + 1);
+
+                    }
+
+                    
+
+                    const { hour: startHour, minute: startMinute } = convert12hrTo24hr(session.startTime12hrStr);
+
+                    const { hour: endHour, minute: endMinute } = convert12hrTo24hr(session.endTime12hrStr);
+
+
+
+                    while (currentDate.getTime() <= endDate.getTime()) {
+
+                        const startDateTime = new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth(), currentDate.getUTCDate(), startHour, startMinute));
+
+                        const endDateTime = new Date(Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth(), currentDate.getUTCDate(), endHour, endMinute));
+
+
+
+                        session.dates.push({
+
+                            start: startDateTime.toISOString(),
+
+                            end: endDateTime.toISOString(),
+
+                            startTimeStr: `${String(startHour).padStart(2, '0')}:${String(startMinute).padStart(2, '0')}`, // 24hr string for database
+
+                            endTimeStr: `${String(endHour).padStart(2, '0')}:${String(endMinute).padStart(2, '0')}` // 24hr string for database
+
+                        });
+
+                        currentDate.setUTCDate(currentDate.getUTCDate() + 7);
+
+                    }
+
+                    
+
+                    pendingSessions.push(session);
+
+                }
+
+            });
+
+            return pendingSessions;
+
+        }
+
+
+
+        // --- Rendering Functions ---
+
+        function renderAllViews(events) {
+
+            renderCalendarList(events);
+
+            renderCurrentView(events);
+
+            updateViewButtons();
+
+        }
+
+        
+
+        function updateViewButtons() {
+
+            ui.viewDayButton.classList.remove('bg-green-800', 'text-white', 'hover:bg-green-900');
+
+            ui.viewDayButton.classList.add('bg-gray-300', 'text-gray-800', 'hover:bg-gray-400');
+
+            ui.viewWeekButton.classList.remove('bg-green-800', 'text-white', 'hover:bg-green-900');
+
+            ui.viewWeekButton.classList.add('bg-gray-300', 'text-gray-800', 'hover:bg-gray-400');
+
+            ui.viewMonthButton.classList.remove('bg-green-800', 'text-white', 'hover:bg-green-900');
+
+            ui.viewMonthButton.classList.add('bg-gray-300', 'text-gray-800', 'hover:bg-gray-400');
+
+
+
+            if (currentView === 'day') {
+
+                ui.viewDayButton.classList.remove('bg-gray-300', 'text-gray-800', 'hover:bg-gray-400');
+
+                ui.viewDayButton.classList.add('bg-green-800', 'text-white', 'hover:bg-green-900');
+
+            } else if (currentView === 'week') {
+
+                ui.viewWeekButton.classList.remove('bg-gray-300', 'text-gray-800', 'hover:bg-gray-400');
+
+                ui.viewWeekButton.classList.add('bg-green-800', 'text-white', 'hover:bg-green-900');
+
+            } else if (currentView === 'month') {
+
+                ui.viewMonthButton.classList.remove('bg-gray-300', 'text-gray-800', 'hover:bg-gray-400');
+
+                ui.viewMonthButton.classList.add('bg-green-800', 'text-white', 'hover:bg-green-900');
+
+            }
+
+        }
+
+
+
+        function renderCalendarList(events) {
+
+            ui.calendarList.innerHTML = '';
+
+            if (events.length === 0) {
+
+                ui.noEventsText.style.display = 'block';
+
+            } else {
+
+                ui.noEventsText.style.display = 'none';
+
+                // Sort events by date for a clear list view
+
+                events.sort((a, b) => {
+
+                    const dateA = new Date(a.date);
+
+                    const dateB = new Date(b.date);
+
+                    if (isNaN(dateA) || isNaN(dateB)) return 0; // Handle invalid dates gracefully
+
+                    return dateA - dateB;
+
+                });
+
+                events.forEach((event) => {
+
+                    const eventElement = document.createElement('div');
+
+                    eventElement.className = 'p-4 bg-green-50 rounded-lg shadow-sm flex justify-between items-start';
+
+                    eventElement.innerHTML = `
+
+                        <div>
+
+                            <h3 class="font-semibold text-lg text-green-700">${event.title}</h3>
+
+                            <p class="text-sm text-gray-600 mt-1">${formatISODateForDisplay(event.date)}</p>
+
+                            ${event.location ? `<p class="text-sm text-gray-500">地点: ${event.location}</p>` : ''}
+
+                            ${event.notes ? `<p class="text-sm text-gray-500">备注: ${event.notes}</p>` : ''}
+
+                        </div>
+
+                        <button class="delete-event-btn bg-red-400 text-white px-3 py-1 text-xs rounded-full hover:bg-red-500 transition-colors" data-doc-id="${event.id}">删除</button>
+
+                    `;
+
+                    ui.calendarList.appendChild(eventElement);
+
+                });
+
+            }
+
+        }
+
+        
+
+        function renderCurrentView(events) {
+
+            ui.monthView.classList.add('hidden');
+
+            ui.weekView.classList.add('hidden');
+
+            ui.dayView.classList.add('hidden');
+
+
+
+            if (currentView === 'month') {
+
+                renderMonthView(events);
+
+                ui.monthView.classList.remove('hidden');
+
+                ui.prevPeriodButton.textContent = '上月';
+
+                ui.nextPeriodButton.textContent = '下月';
+
+            } else if (currentView === 'week') {
+
+                renderWeekView(events);
+
+                ui.weekView.classList.remove('hidden');
+
+                ui.prevPeriodButton.textContent = '上周';
+
+                ui.nextPeriodButton.textContent = '下周';
+
+            } else if (currentView === 'day') {
+
+                renderDayView(events);
+
+                ui.dayView.classList.remove('hidden');
+
+                ui.prevPeriodButton.textContent = '上一天';
+
+                ui.nextPeriodButton.textContent = '下一天';
+
+            }
+
+        }
+
+
+
+        function renderMonthView(events) {
+
+            ui.calendarDaysContainer.innerHTML = '';
+
+            const year = currentCalendarDate.getFullYear();
+
+            const month = currentCalendarDate.getMonth();
+
+            ui.currentPeriodTitle.textContent = `${year}年${month + 1}月`;
+
+
+
+            const firstDayOfMonth = new Date(year, month, 1).getDay();
+
+            const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
+
+
+
+            const eventsByDay = {};
+
+            events.forEach(event => {
+
+                const date = new Date(event.date);
+
+                if (date.getFullYear() === year && date.getMonth() === month) {
+
+                    const dayKey = date.getDate();
+
+                    if (!eventsByDay[dayKey]) {
+
+                        eventsByDay[dayKey] = [];
+
+                    }
+
+                    eventsByDay[dayKey].push(event);
+
+                }
+
+            });
+
+
+
+            for (let i = 0; i < firstDayOfMonth; i++) {
+
+                const emptyDay = document.createElement('div');
+
+                emptyDay.className = 'calendar-day';
+
+                ui.calendarDaysContainer.appendChild(emptyDay);
+
+            }
+
+
+
+            for (let i = 1; i <= lastDayOfMonth; i++) {
+
+                const day = document.createElement('div');
+
+                day.className = 'calendar-day current-month flex flex-col items-center';
+
+                day.innerHTML = `<span class="font-bold text-lg">${i}</span>`;
+
+                
+
+                if (eventsByDay[i]) {
+
+                    day.classList.add('has-event');
+
+                    eventsByDay[i].forEach(event => {
+
+                         const eventDetails = document.createElement('div');
+
+                         eventDetails.className = 'event-details-month';
+
+                         const eventStart = new Date(event.date);
+
+                         eventDetails.textContent = `${eventStart.toLocaleTimeString('zh-CN', { hour: 'numeric', minute: '2-digit', hour12: true })} - ${event.title}`;
+
+                         day.appendChild(eventDetails);
+
+                    });
+
+                }
+
+                ui.calendarDaysContainer.appendChild(day);
+
+            }
+
+        }
+
+        
+
+        function renderWeekView(events) {
+
+            ui.weekView.innerHTML = '';
+
+            const dayNames = ['日', '一', '二', '三', '四', '五', '六'];
+
+            const startOfWeek = new Date(currentCalendarDate);
+
+            startOfWeek.setDate(currentCalendarDate.getDate() - currentCalendarDate.getDay());
+
+            
+
+            const endOfWeek = new Date(startOfWeek);
+
+            endOfWeek.setDate(startOfWeek.getDate() + 6);
+
+
+
+            ui.currentPeriodTitle.textContent = `${startOfWeek.getFullYear()}年${startOfWeek.getMonth() + 1}月${startOfWeek.getDate()}日 - ${endOfWeek.getMonth() + 1}月${endOfWeek.getDate()}日`;
+
+            
+
+            // Time axis column (8:00 to 24:00)
+
+            const timeAxis = document.createElement('div');
+
+            timeAxis.className = 'day-column pt-10';
+
+            for (let i = 8; i <= 24; i++) {
+
+                const timeSlot = document.createElement('div');
+
+                timeSlot.className = 'day-hour-slot relative';
+
+                const timeLabel = `${String(i).padStart(2, '0')}:00`;
+
+                timeSlot.innerHTML = `<span class="time-label">${timeLabel}</span>`;
+
+                timeAxis.appendChild(timeSlot);
+
+            }
+
+            ui.weekView.appendChild(timeAxis);
+
+
+
+            // Daily event columns
+
+            for (let i = 0; i < 7; i++) {
+
+                const dayColumn = document.createElement('div');
+
+                dayColumn.className = 'day-column relative';
+
+
+
+                // We need a container for the day's events to position them correctly
+
+                const eventsContainer = document.createElement('div');
+
+                eventsContainer.className = 'h-[960px] relative'; // 16 hours * 60px/hr
+
+                
+
+                const date = new Date(startOfWeek.getTime() + i * 24 * 60 * 60 * 1000);
+
+                dayColumn.innerHTML = `<div class="day-header">${dayNames[i]}<br>${date.getDate()}</div>`;
+
+
+
+                // Add empty hour slots for layout
+
+                for(let j = 0; j < 16; j++){ // 16 hours from 8 to 24
+
+                    const timeSlot = document.createElement('div');
+
+                    timeSlot.className = 'day-hour-slot';
+
+                    eventsContainer.appendChild(timeSlot);
+
+                }
+
+
+
+                const dayEvents = events.filter(e => {
+
+                    const eventDate = new Date(e.date);
+
+                    return eventDate.getUTCDate() === date.getUTCDate() && eventDate.getUTCMonth() === date.getUTCMonth() && eventDate.getUTCFullYear() === date.getUTCFullYear();
+
+                });
+
+                
+
+                dayEvents.forEach(event => {
+
+                    // Use the stored 24hr strings for calculation
+
+                    const [startHour, startMinute] = event.startTimeStr.split(':').map(Number);
+
+                    const [endHour, endMinute] = event.endTimeStr.split(':').map(Number);
+
+                    
+
+                    const startTotalMinutes = startHour * 60 + startMinute;
+
+                    const endTotalMinutes = endHour * 60 + endMinute;
+
+
+
+                    // Calculate top position relative to 8:00 AM
+
+                    const offsetMinutes = startTotalMinutes - (8 * 60);
+
+                    const durationMinutes = endTotalMinutes - startTotalMinutes;
+
+
+
+                    const topPosition = (offsetMinutes / (16 * 60)) * 960;
+
+                    const height = (durationMinutes / (16 * 60)) * 960;
+
+
+
+                    const eventEl = document.createElement('div');
+
+                    eventEl.className = 'event-slot';
+
+                    eventEl.style.top = `${topPosition}px`;
+
+                    eventEl.style.height = `${height}px`;
+
+                    eventEl.innerHTML = `<div class="font-bold text-sm">${event.title}</div><div class="text-xs">${event.startTimeStr} - ${event.endTimeStr}</div><div class="text-xs">${event.location || ''}</div>`;
+
+                    
+
+                    eventsContainer.appendChild(eventEl);
+
+                });
+
+                dayColumn.appendChild(eventsContainer);
+
+                ui.weekView.appendChild(dayColumn);
+
+            }
+
+        }
+
+        
+
+        function renderDayView(events) {
+
+            ui.dayView.innerHTML = '';
+
+            const dayNames = ['日', '一', '二', '三', '四', '五', '六'];
+
+            const dayOfWeek = currentCalendarDate.getDay();
+
+            ui.currentPeriodTitle.textContent = `${currentCalendarDate.getFullYear()}年${currentCalendarDate.getMonth() + 1}月${currentCalendarDate.getDate()}日 (${dayNames[dayOfWeek]})`;
+
+            
+
+            // Time axis (8:00 to 24:00)
+
+            const timeAxis = document.createElement('div');
+
+            timeAxis.className = 'flex-none w-16 pt-10';
+
+            for (let i = 8; i <= 24; i++) {
+
+                const timeSlot = document.createElement('div');
+
+                timeSlot.className = 'day-hour-slot relative';
+
+                const timeLabel = `${String(i).padStart(2, '0')}:00`;
+
+                timeSlot.innerHTML = `<span class="time-label">${timeLabel}</span>`;
+
+                timeAxis.appendChild(timeSlot);
+
+            }
+
+            ui.dayView.appendChild(timeAxis);
+
+
+
+            const dayColumn = document.createElement('div');
+
+            dayColumn.className = 'flex-grow relative';
+
+
+
+            const eventsContainer = document.createElement('div');
+
+            eventsContainer.className = 'h-[960px] relative'; // 16 hours * 60px/hr
+
+            
+
+            const dayEvents = events.filter(e => {
+
+                const eventDate = new Date(e.date);
+
+                return eventDate.getUTCDate() === currentCalendarDate.getUTCDate() && eventDate.getUTCMonth() === currentCalendarDate.getUTCMonth() && eventDate.getUTCFullYear() === currentCalendarDate.getUTCFullYear();
+
+            });
+
+            
+
+            for(let i = 0; i < 16; i++){ // 16 hours from 8 to 24
+
+                const timeSlot = document.createElement('div');
+
+                timeSlot.className = 'day-hour-slot';
+
+                eventsContainer.appendChild(timeSlot);
+
+            }
+
+
+
+            dayEvents.forEach(event => {
+
+                // Use the stored 24hr strings for calculation
+
+                const [startHour, startMinute] = event.startTimeStr.split(':').map(Number);
+
+                const [endHour, endMinute] = event.endTimeStr.split(':').map(Number);
+
+                
+
+                const startTotalMinutes = startHour * 60 + startMinute;
+
+                const endTotalMinutes = endHour * 60 + endMinute;
+
+
+
+                // Calculate top position relative to 8:00 AM
+
+                const offsetMinutes = startTotalMinutes - (8 * 60);
+
+                const durationMinutes = endTotalMinutes - startTotalMinutes;
+
+
+
+                const topPosition = (offsetMinutes / (16 * 60)) * 960;
+
+                const height = (durationMinutes / (16 * 60)) * 960;
+
+
+
+                const eventEl = document.createElement('div');
+
+                eventEl.className = 'event-slot';
+
+                eventEl.style.top = `${topPosition}px`;
+
+                eventEl.style.height = `${height}px`;
+
+                eventEl.innerHTML = `<div class="font-bold text-sm">${event.title}</div><div class="text-xs">${event.startTimeStr} - ${event.endTimeStr}</div><div class="text-xs">${event.location || ''}</div>`;
+
+                
+
+                dayColumn.appendChild(eventEl);
+
+            });
+
+            dayColumn.appendChild(eventsContainer);
+
+            ui.dayView.appendChild(dayColumn);
+
+        }
+
+
+
+        function renderPendingEvents() {
+
+            ui.pendingList.innerHTML = '';
+
+            ui.pendingCount.textContent = pendingEvents.length;
+
+            ui.importAllButton.style.display = pendingEvents.length > 0 ? 'block' : 'none';
+
+
+
+            pendingEvents.forEach((group, index) => {
+
+                const specificDates = group.dates.map(dateObj => {
+
+                    const d = new Date(dateObj.start);
+
+                    const day = String(d.getDate()).padStart(2, '0');
+
+                    const month = String(d.getMonth() + 1).padStart(2, '0');
+
+                    return `${day}/${month}`;
+
+                }).join(', ');
+
+
+
+                // Derive the date range directly from the first and last specific dates
+
+                let dateRangeString = '无效日期范围';
+
+                if (group.dates.length > 0) {
+
+                    const firstDate = new Date(group.dates[0].start);
+
+                    const lastDate = new Date(group.dates[group.dates.length - 1].start);
+
+                    dateRangeString = `${firstDate.toLocaleDateString('zh-CN', {year: 'numeric', month: 'long', day: 'numeric'})} - ${lastDate.toLocaleDateString('zh-CN', {year: 'numeric', month: 'long', day: 'numeric'})}`;
+
+                }
+
+                
+
+                const eventElement = document.createElement('div');
+
+                eventElement.className = 'pending-item p-4 bg-yellow-50 rounded-lg shadow-sm flex justify-between items-start';
+
+                eventElement.innerHTML = `
+
+                    <div>
+
+                        <h3 class="font-semibold text-lg text-yellow-700">${group.title}</h3>
+
+                        <p class="text-sm text-gray-600 mt-1">地点: ${group.location}</p>
+
+                        <p class="text-sm text-gray-500">日期: ${dateRangeString}</p>
+
+                        <p class="text-sm text-gray-500">每周: ${group.day} ${group.startTime12hrStr}-${group.endTime12hrStr}</p>
+
+                        <p class="text-sm text-gray-500">共 ${group.dates.length} 节课</p>
+
+                    </div>
+
+                    <div class="flex space-x-2">
+
+                        <button class="import-event-btn bg-green-400 text-white px-3 py-1 text-xs rounded-full hover:bg-green-500 transition-colors" data-index="${index}">导入</button>
+
+                        <button class="discard-event-btn bg-red-400 text-white px-3 py-1 text-xs rounded-full hover:bg-red-500 transition-colors" data-index="${index}">删除</button>
+
+                    </div>
+
+                `;
+
+                ui.pendingList.appendChild(eventElement);
+
+            });
+
+        }
+
+        
+
+        // --- Event Listeners and Main Logic ---
+
+        function setupEventListeners() {
+
+            // View switching
+
+            ui.viewDayButton.addEventListener('click', () => { currentView = 'day'; renderAllViews(allEvents); });
+
+            ui.viewWeekButton.addEventListener('click', () => { currentView = 'week'; renderAllViews(allEvents); });
+
+            ui.viewMonthButton.addEventListener('click', () => { currentView = 'month'; renderAllViews(allEvents); });
+
+            
+
+            // Period navigation
+
+            ui.prevPeriodButton.addEventListener('click', () => {
+
+                if (currentView === 'month') currentCalendarDate.setMonth(currentCalendarDate.getMonth() - 1);
+
+                else if (currentView === 'week') currentCalendarDate.setDate(currentCalendarDate.getDate() - 7);
+
+                else if (currentView === 'day') currentCalendarDate.setDate(currentCalendarDate.getDate() - 1);
+
+                renderAllViews(allEvents);
+
+            });
+
+            ui.nextPeriodButton.addEventListener('click', () => {
+
+                if (currentView === 'month') currentCalendarDate.setMonth(currentCalendarDate.getMonth() + 1);
+
+                else if (currentView === 'week') currentCalendarDate.setDate(currentCalendarDate.getDate() + 7);
+
+                else if (currentView === 'day') currentCalendarDate.setDate(currentCalendarDate.getDate() + 1);
+
+                renderAllViews(allEvents);
+
+            });
+
+
+
+            // Parse button
+
+            ui.parseButton.addEventListener('click', async () => {
+
+                const text = ui.eventInput.value.trim();
+
+                if (!text) {
+
+                    showMessage('请输入要识别的课程表文本。');
+
+                    return;
+
+                }
+
+                const parsed = await parseText(text);
+
+                if (parsed.length === 0) {
+
+                    showMessage('未识别到任何事件，请检查文本格式是否正确。');
+
+                } else {
+
+                    pendingEvents = parsed;
+
+                    showMessage(`成功识别到 ${pendingEvents.length} 个事件组！`, false);
+
+                }
+
+                renderPendingEvents();
+
+            });
+
+
+
+            // Pending events buttons
+
+            ui.importAllButton.addEventListener('click', async () => {
+
+                if (!collectionRef) { showMessage("数据库未准备就绪。"); return; }
+
+                showLoading();
+
+                const promises = pendingEvents.flatMap(group =>
+
+                    group.dates.map(date =>
+
+                        addDoc(collectionRef, {
+
+                            title: group.title,
+
+                            date: date.start, // UTC date string
+
+                            endDate: date.end, // UTC end date string
+
+                            startTimeStr: date.startTimeStr, // 24hr string
+
+                            endTimeStr: date.endTimeStr, // 24hr string
+
+                            location: group.location,
+
+                            notes: `由智能识别自动生成。`
+
+                        })
+
+                    )
+
+                );
+
+                await Promise.all(promises);
+
+                pendingEvents = [];
+
+                renderPendingEvents();
+
+                hideLoading();
+
+                showMessage('所有事件已成功导入！', false);
+
+            });
+
+
+
+            ui.pendingList.addEventListener('click', async (e) => {
+
+                if (!collectionRef) { showMessage("数据库未准备就绪。"); return; }
+
+                const index = e.target.getAttribute('data-index');
+
+                if (e.target.classList.contains('import-event-btn')) {
+
+                    showLoading();
+
+                    const group = pendingEvents[index];
+
+                    const promises = group.dates.map(date =>
+
+                        addDoc(collectionRef, {
+
+                            title: group.title,
+
+                            date: date.start,
+
+                            endDate: date.end,
+
+                            startTimeStr: date.startTimeStr,
+
+                            endTimeStr: date.endTimeStr,
+
+                            location: group.location,
+
+                            notes: `由智能识别自动生成。`
+
+                        })
+
+                    );
+
+                    await Promise.all(promises);
+
+                    pendingEvents.splice(index, 1);
+
+                    renderPendingEvents();
+
+                    hideLoading();
+
+                    showMessage('事件已成功导入！', false);
+
+                } else if (e.target.classList.contains('discard-event-btn')) {
+
+                    pendingEvents.splice(index, 1);
+
+                    renderPendingEvents();
+
+                    showMessage('事件已移除。', false);
+
+                }
+
+            });
+
+
+
+            // Calendar list deletion
+
+            ui.calendarList.addEventListener('click', async (e) => {
+
+                if (e.target.classList.contains('delete-event-btn')) {
+
+                    if (!collectionRef) { showMessage("数据库未准备就绪。"); return; }
+
+                    showLoading();
+
+                    const docId = e.target.getAttribute('data-doc-id');
+
+                    await deleteDoc(doc(db, `artifacts/${appId}/users/${userId}/events`, docId));
+
+                    hideLoading();
+
+                    showMessage('事件已删除。', false);
+
+                }
+
+            });
+
+
+
+            // Manual event modal
+
+            ui.addManualButton.addEventListener('click', () => ui.modal.classList.remove('hidden'));
+
+            ui.cancelModalButton.addEventListener('click', () => ui.modal.classList.add('hidden'));
+
+            
+
+            ui.saveEventButton.addEventListener('click', async () => {
+
+                if (!collectionRef) { showMessage("数据库未准备就绪。"); return; }
+
+                const title = ui.newTitleInput.value.trim();
+
+                const date = ui.newDateInput.value;
+
+                if (!title || !date) { showMessage('请填写标题和日期。'); return; }
+
+                
+
+                showLoading();
+
+                const newEvent = {
+
+                    title: title,
+
+                    date: new Date(date).toISOString(),
+
+                    location: ui.newLocationInput.value.trim(),
+
+                    notes: ui.newNotesInput.value.trim()
+
+                };
+
+                await addDoc(collectionRef, newEvent);
+
+                ui.modal.classList.add('hidden');
+
+                ui.newTitleInput.value = '';
+
+                ui.newDateInput.value = '';
+
+                ui.newLocationInput.value = '';
+
+                ui.newNotesInput.value = '';
+
+                hideLoading();
+
+                showMessage('事件已成功添加！', false);
+
+            });
+
+        }
+
+
+
+        // Initialize the application
+
+        document.addEventListener('DOMContentLoaded', () => {
+
+            startApp();
+
+            setupEventListeners();
+
+        });
+
+    </script>
+
+</body>
+
+</html>
